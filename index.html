@@ -1,0 +1,1449 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Poema</title>
+
+<!-- DM Sans -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400;1,9..40,500;1,9..40,600&display=swap" rel="stylesheet" />
+
+<style>
+  :root {
+    --fade: 3s;
+    --pw: 0.12em;        /* espacamento horizontal dos poemas do livreto */              /* duracao de todo fade in / fade out */
+    --ink: #f0f0f0;          /* branco do site */
+    --shadow: 0 2px 24px rgba(0,0,0,.55), 0 1px 4px rgba(0,0,0,.6);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #f0f0f0;
+    overflow: hidden;
+    font-family: "DM Sans", system-ui, -apple-system, Arial, sans-serif;
+    font-style: italic;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #stage {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    cursor: grab;
+    touch-action: pan-y;
+  }
+  #stage.dragging { cursor: grabbing; }
+
+  /* ---- Fundo continuo: video em loop + veu, atras de tudo ---- */
+  .bg-video, .bg-veil {
+    position: absolute;
+    inset: 0;
+    opacity: 0;                                   /* comecam invisiveis */
+    transition: opacity var(--fade) ease-in-out;  /* fade in lento (3s) */
+  }
+  .bg-video.revealed, .bg-veil.revealed { opacity: 1; }
+
+  .bg-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: 0;
+  }
+  .bg-veil {
+    z-index: 1;
+    background: radial-gradient(120% 90% at 50% 60%,
+                rgba(0,0,0,0) 30%, rgba(0,0,0,.35) 100%);
+  }
+
+  /* ---- Slides (conteudo) por cima do fundo ---- */
+  .slides { position: absolute; inset: 0; z-index: 2; }
+
+  .slide {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 6vmin;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity var(--fade) ease-in-out,
+                visibility 0s linear var(--fade);
+    will-change: opacity;
+  }
+  .slide.active {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity var(--fade) ease-in-out,
+                visibility 0s linear 0s;
+  }
+
+  .slide__content { max-width: 22ch; }
+
+  /* Poema (padrao) */
+  .poem {
+    font-weight: 500;
+    line-height: 1.45;
+    text-shadow: var(--shadow);
+    font-size: clamp(1.6rem, 4.2vw, 4.2rem);
+    letter-spacing: .01em;
+  }
+
+  /* Instrucao da capa: ~2 linhas no PC, ~4 no celular.
+     Comeca preta e sem sombra; vira branca + sombra junto com o video. */
+  .hint {
+    font-weight: 500;
+    font-size: clamp(0.95rem, 1.5vw, 1.4rem);
+    letter-spacing: .015em;
+    max-width: none;
+    margin: 0 auto;
+    color: #111;
+    text-shadow: none;
+    transition: color var(--fade) ease-in-out,
+                text-shadow var(--fade) ease-in-out;
+  }
+  .hint.revealed {
+    color: var(--ink);
+    text-shadow: var(--shadow);
+  }
+
+  /* Recorte (bailarina) sobre o video */
+  .cutout {
+    max-height: 88vh;
+    max-width: 86vw;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    filter: drop-shadow(0 12px 40px rgba(0,0,0,.45));
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
+  /* Titulo (vetor) sobre o video */
+  .title-vec {
+    width: min(72vw, 840px);
+    max-height: 70vh;
+    height: auto;
+    filter: drop-shadow(0 8px 30px rgba(0,0,0,.45));
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
+  /* Slide com texto a esquerda e foto a direita (fundo #f0f0f0) */
+  .split {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6vw;
+    width: 100%;
+    max-width: 1500px;
+    margin: 0 auto;
+  }
+  .split__text {
+    flex: 0 1 33%;
+    max-width: 33%;
+    max-height: 70vh;        /* caixa sempre mais baixa que a foto (desktop) */
+    text-align: left;
+    color: #111;
+    font-weight: 400;
+    font-size: clamp(.8rem, 1.0vw, 1.05rem);  /* texto menor */
+    line-height: 1.5;
+    text-shadow: none;
+  }
+  .split__text p { margin-bottom: .8em; }
+  .split__text p:last-child { margin-bottom: 0; }
+  .split__media { flex: 0 0 40%; display: flex; justify-content: center; }
+  .split__media img {
+    max-height: 84vh;        /* foto e o elemento dominante */
+    max-width: 100%;
+    width: auto; height: auto;
+    object-fit: contain;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+  /* Poema de composicao livre: recuo por linha + vaos internos preservados */
+  .poem-flow {
+    color: #111;
+    font-weight: 400;
+    font-size: clamp(.82rem, 1.0vw, 1.05rem);
+    line-height: 1.7;
+    text-shadow: none;
+    width: fit-content;
+    max-width: 92vw;
+    margin: 0 auto;
+    text-align: left;
+  }
+  .poem-flow .ln { display: block; white-space: pre-wrap; }
+  .poem-flow .grp + .grp { margin-top: 4.5em; }   /* quebra de estrofe padrao = 3 quebras */
+  .poem-flow .gap { white-space: pre; }            /* vao interno preservado */
+
+  /* Poema fiel ao livreto: preserva recuos e vaos do PDF (white-space pre) */
+  .poem-pre {
+    font-family: "DM Sans", system-ui, -apple-system, Arial, sans-serif;
+    font-style: normal;
+    font-weight: 400;
+    color: #111;
+    font-size: clamp(.72rem, .92vw, 1rem);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-spacing: var(--pw);
+    width: fit-content;
+    max-width: 94vw;
+    margin: 0 auto;
+    text-align: left;
+    text-shadow: none;
+  }
+  .poem-pre.nudge-l1 { transform: translateX(-12vw); }
+  .poem-pre.nudge-l2 { transform: translateX(-11vw); }
+  .poem-pre.nudge-r1 { transform: translateX(7vw); }
+  .poem-pre i  { font-style: italic; }
+  .poem-pre b  { font-weight: 700; }
+  .poem-pre i b, .poem-pre b i { font-style: italic; font-weight: 700; }
+  .poem-pre u  { text-decoration: underline; text-underline-offset: 2px; }
+
+  /* Poemas altos divididos em colunas (cabem em 1920x1080 sem rolar) */
+  .poem-cols {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 5vw;
+    width: fit-content;
+    max-width: 96vw;
+    margin: 0 auto;
+  }
+  .poem-cols .poem-pre { margin: 0; }
+  .poem-col { display: flex; flex-direction: column; }
+  .poem-col .poem-pre + .poem-pre { margin-top: 4vh; }  /* vao entre vozes empilhadas na mesma coluna */
+  .poem-cols.gap-wide { gap: 9vw; }
+  .poem-illus { display: flex; flex-direction: column; align-items: center; gap: 1.6vh; }
+  .poem-line { height: 22vh; width: auto; display: block; }
+  @media (max-width: 820px) { .poem-line { height: 16vh; } }
+  @media (max-width: 820px) {
+    .poem-cols { flex-direction: column; align-items: center; gap: 6vh; }
+    .poem-col { margin-top: 0 !important; }
+  }
+
+  /* Prosa (historia) - texto corrido justificado */
+  .prose {
+    max-width: 60ch;
+    margin: 0 auto;
+    text-align: justify;
+    color: #111;
+    font-style: normal;
+    font-weight: 400;
+    line-height: 1.6;
+    text-shadow: none;
+    font-size: clamp(.82rem, 1.0vw, 1.05rem);
+  }
+  .prose p { margin-bottom: .85em; }
+  .prose p:last-child { margin-bottom: 0; }
+  .prose b { font-weight: 700; }
+
+  @media (max-width: 820px) {
+    .poem-pre { font-size: 3.1vw; word-spacing: 0.05em; transform: none; max-width: 96vw; }
+    .prose { max-width: 88%; font-size: clamp(.9rem, 3vw, 1.1rem); }
+  }
+
+  /* ---- Adicao visual ---- */
+  .bleed-img {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover; object-position: center 35%;
+    z-index: 0;
+  }
+  .bleed-veil {
+    position: absolute; inset: 0; z-index: 1;
+    background: radial-gradient(120% 100% at 68% 52%, rgba(0,0,0,0) 32%, rgba(0,0,0,.42) 100%);
+  }
+  .poem-pre.on-photo {
+    position: relative; z-index: 2;
+    color: #f0f0f0;
+    text-shadow: 0 2px 14px rgba(0,0,0,.65);
+    transform: translateX(14vw);
+  }
+
+  .vis-figure {
+    display: block; height: auto; object-fit: contain;
+    user-select: none; -webkit-user-drag: none;
+    box-shadow: 0 12px 44px rgba(0,0,0,.20);
+  }
+  .vis-figure.big   { max-height: 80vh; max-width: 58vw; }
+  .vis-figure.med   { max-height: 72vh; max-width: 54vw; }
+  .vis-figure.small { max-height: 58vh; max-width: 46vw; }
+  .vis-figure.tall  { max-height: 92vh; max-width: 64vw; }
+
+  .vis-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 1.6vmin;
+    width: min(46vw, 740px); margin: 0 auto;
+  }
+  .vis-grid img { width: 100%; display: block; object-fit: cover; box-shadow: 0 8px 30px rgba(0,0,0,.16); }
+  .vis-grid .a { aspect-ratio: 4/5; height: 100%; }
+  .vis-grid .b { aspect-ratio: 4/5; height: 100%; }
+  .vis-grid .c { grid-column: 1 / -1; aspect-ratio: 16/8; width: 100%; }
+
+  @media (max-width: 820px) {
+    .vis-figure.big, .vis-figure.med, .vis-figure.small { max-height: 56vh; max-width: 88vw; }
+    .vis-grid { width: 90vw; }
+    .poem-pre.on-photo { transform: none; }
+  }
+
+  /* Ancoragem horizontal: leve deslocamento a partir do centro */
+  .anchor-left  .poem-block { transform: translateX(-9vw); }
+  .anchor-right .poem-flow  { transform: translateX(9vw); }
+  @media (max-width: 820px) {
+    .anchor-left  .poem-block,
+    .anchor-right .poem-flow { transform: none; }
+  }
+  @media (max-width: 820px) {
+    .poem-flow { font-size: clamp(.9rem, 3vw, 1.1rem); }
+  }
+
+  /* Poema (fundo #f0f0f0). Cada estrofe e um bloco com a largura do conteudo,
+     centrado na pagina; assim, trocar o alinhamento para a esquerda mantem
+     o mesmo bloco visual da estrofe. */
+  .poem-block {
+    color: #111;
+    font-weight: 400;
+    font-size: clamp(.82rem, 1.0vw, 1.05rem);  /* mesmo tamanho dos miolos */
+    line-height: 1.6;
+    text-shadow: none;
+  }
+  .poem-block .stanza {
+    width: fit-content;
+    margin: 0 auto;
+    text-align: center;
+  }
+  .poem-block .stanza + .stanza { margin-top: 1.7em; }  /* quebra de estrofe */
+  .poem-block .stanza span { display: block; }
+  .poem-block .stanza span.left { text-align: left; }
+  .poem-block .stanza.part2 { text-align: right; margin-top: 4.5em; }  /* tudo a direita; tres quebras de linha */
+  .poem-block .keepspaces { white-space: pre; }  /* preserva os 10 espacos e nao quebra a linha */
+
+  @media (max-width: 820px) {
+    .poem-block { font-size: clamp(.9rem, 3vw, 1.1rem); }
+  }
+
+  /* Titulo de secao em texto (fundo #f0f0f0) */
+  .title-txt {
+    font-style: normal;        /* titulo em regular; so os miolos ficam italico */
+    text-align: center;
+    color: #111;
+    font-weight: 500;
+    font-size: clamp(1.5rem, 3.2vw, 2.8rem);
+    line-height: 1.35;
+    max-width: 22ch;
+    margin: 0 auto;
+    text-shadow: none;
+  }
+  .title-txt span { display: block; }
+  .title-txt .sep { margin: .35em 0; opacity: .75; }
+  @media (max-width: 820px) {
+    .title-txt { max-width: 86%; font-size: clamp(1.4rem, 6vw, 2.2rem); }
+  }
+
+  /* Miolo de texto puro (fundo #f0f0f0) */
+  .miolo {
+    max-width: 56ch;
+    margin: 0 auto 0 auto;
+    text-align: right;
+    color: #111;
+    font-weight: 400;
+    font-size: clamp(.82rem, 1.0vw, 1.05rem);
+    line-height: 1.6;
+    text-shadow: none;
+  }
+  .miolo p { margin-bottom: .8em; }
+  .miolo p:last-child { margin-bottom: 0; }
+
+  @media (max-width: 820px) {
+    .miolo { max-width: 86%; font-size: clamp(.9rem, 3vw, 1.1rem); }
+  }
+
+  /* Poemas/prosa: respiro vertical e rolagem se ficar alto demais (desktop) */
+  .slide--scroll { overflow-y: auto; padding-top: 8vh; padding-bottom: 8vh; }
+  .slide.slide--scroll > * { margin-top: auto; margin-bottom: auto; }
+
+  @media (max-width: 820px) {
+    .split { flex-direction: column; gap: 5vw; min-height: 100%; }
+    .split__media { order: 1; flex: 0 0 auto; }
+    .split__media img { max-height: 54vh; max-width: 88%; }  /* foto maior */
+    .split__text {
+      order: 2;
+      flex: 0 0 auto;
+      max-width: 74%;        /* caixa mais estreita que a foto (mobile) */
+      max-height: none;
+      font-size: clamp(.9rem, 3vw, 1.2rem);
+    }
+    /* miolo: rolar para baixo para ler o texto (swipe lateral ainda troca o slide) */
+    .slide--scroll {
+      align-items: flex-start;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-top: 8vmin;
+      padding-bottom: 12vmin;
+    }
+  }
+
+</style>
+</head>
+<body>
+
+<div id="stage">
+
+  <!-- Audio de fundo em loop -->
+  <audio id="bgAudio" src="assets/audio/praia.mp3" loop preload="auto"></audio>
+
+  <!-- Fundo continuo em loop -->
+  <video id="bgVideo" class="bg-video" src="assets/video/loop-capa.mp4"
+         autoplay muted loop playsinline preload="auto"></video>
+  <div id="bgVeil" class="bg-veil"></div>
+
+  <!-- Slides -->
+  <div class="slides">
+
+    <!-- SLIDE 0 - CAPA (texto) -->
+    <section class="slide" data-slide data-bg="video">
+      <div class="slide__content" style="max-width:none;">
+        <p class="hint reveal-color">Pressione as setas ou arraste<br/>para o lado para passar.<br/><br/>Pressione M para desativar o som.</p>
+      </div>
+    </section>
+
+    <!-- SLIDE 1 - bailarina sobre o video -->
+    <section class="slide" data-slide data-bg="video">
+      <img class="cutout" src="assets/img/bailarina-recorte.png" alt="" />
+    </section>
+
+    <!-- SLIDE 2 - titulo (vetor) sobre o video -->
+    <section class="slide" data-slide data-bg="video">
+      <img class="title-vec" src="assets/img/titulo.svg" alt="" />
+    </section>
+
+    <!-- SLIDE 3 - texto (esquerda) + foto (direita), fundo #f0f0f0 -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+      <div class="split">
+        <div class="split__text">
+          <p>Começo de maneira expositória o que, de fato, começou há muito tempo atrás. Foi quando uma menina entendeu, dentro de um banheiro de um estúdio, que poderia não ser a provável e adequada para ocupar certos lugares, mas, de certa forma, iria de contra o parar. Ela iria tentar.</p>
+          <p>Por tantos anos, o movimento tinha a sua própria linguagem através do corpo, constituindo uma coreografia em continuidade; conforme mais do desconhecido foi se tornando familiar, a palavra começou a falar. Saber conjugar um verbo sem conhecer quem ele é não estava como possibilidade, nunca esteve. Mas ela conheceu.</p>
+          <p>Ela soube que a palavra é vida, que vem de um organismo que é nutrido por um rio. Um rio que não tem começo nem fim. Um rio que não cabe em uma geografia, uma cultura ou uma definição.</p>
+          <p>Abrir para vocês é uma tentativa de reconhecer o que ela já sabe e o que ainda falta, estender aquilo que foi feito para atingir e provocar um encontro. Não existe uma audiência, apenas recipientes e seus formatos. Todavia, a mensagem é só uma: e o rio se desdobra em todos.</p>
+          <p>Obrigada por trazer o seu até aqui.</p>
+        </div>
+        <div class="split__media">
+          <img src="assets/img/apresentacao.png" alt="" />
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 4 - texto puro (miolo), fundo #f0f0f0 -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+      <div class="miolo">
+        <p>“É no ato de ser colocado ou de se colocar dentro de uma vitrine feita por mãos humanas, onde você deixa de ser algo que foi criado, para se tornar um produto de exibição pago. & de uma maneira tão intrínseca, meio afobada, penso eu e sinto esse comportamento. Vejo em mim, vejo nos que fazem parte do mesmo coral, vejo nos que ainda não se reconheceram como parte d’água, uma necessidade involuntária mas consciente de querer ser compreendido, entendido, validado. Tudo isso nasceu de uma constatação que me fiz. Se tudo o que vejo na natureza foi feito antes de mim, então eles ouviram, enxergaram, e por isso continuam aguardando a manifestação do que já veio e ainda há de vir. Dentre toda essa originalidade e individualidade, nunca vi a água esperar alguém falar que a mesma é o que é. Acho que isso é coisa de ser humano. Querer que o outro, ou algo, dite o que ele já é. ”</p>
+      </div>
+    </section>
+
+    <!-- SLIDE 5 - titulo 1 de 3 (texto), fundo #f0f0f0 -->
+    <section class="slide" data-slide data-bg="none">
+      <div class="title-txt">
+        <span>a tentativa de um</span>
+        <span class="sep">-</span>
+        <span>aprisionamento do que o espírito se move sobre</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 6 - poema 1, fundo #f0f0f0 -->
+    <section class="slide slide--scroll anchor-left" data-slide data-bg="none">
+      <div class="poem-block">
+
+        <div class="stanza">
+          <span>costumava levantar a cabeça e tocar o céu</span>
+          <span>agora não importa onde eu olhe</span>
+          <span>tudo o que existe são lentes, “flashs”</span>
+          <span>e dedos apontando</span>
+        </div>
+
+        <div class="stanza">
+          <span>antes era fácil lidar com todo esse encruzilhado</span>
+          <span>no meio do líquido que sai dos olhos,</span>
+          <span>o qual confio nele,</span>
+          <span>porque mantém meu peito aberto.</span>
+        </div>
+
+        <div class="stanza">
+          <span>muitos são ilhados pela porção seca,</span>
+          <span>porque se recusam a aceitar</span>
+          <span class="left">a escrachada de insistir que existe no maravilhado</span>
+          <span class="left">de se deixar ser molhado</span>
+          <span class="left">afilhado pelo rio da vida.</span>
+        </div>
+
+        <div class="stanza part2">
+          <span class="keepspaces">minha          vista tem vidro</span>
+          <span>quem colocou ele aqui? fui eu?</span>
+          <span>foi quem tá de fora?</span>
+          <span>uma vez, ouvi um certo moço dizer que</span>
+          <span>limitar é um ato de proteção</span>
+          <span>mas se essa ação me impede de processar</span>
+          <span>mais do que protege,</span>
+          <span>pra que tudo isso serve?</span>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- SLIDE 7 - poema 2 (composicao livre), fundo #f0f0f0 -->
+    <section class="slide slide--scroll anchor-right" data-slide data-bg="none">
+      <div class="poem-flow">
+
+        <div class="grp">
+          <span class="ln">às vezes o vidro pode ter frações</span>
+          <span class="ln" style="padding-left:17ch">diferenciações</span>
+          <span class="ln" style="padding-left:11ch">igualmente é o que me para,</span>
+          <span class="ln" style="padding-left:13ch">o que me faz estagnar</span>
+          <span class="ln">e não conseguir mais continuar.</span>
+          <span class="ln">pode ser alguém</span>
+          <span class="ln">um trauma que tem tudo menos<span class="gap">      </span>esse nome</span>
+          <span class="ln">um lugar, uma maneira de lidar</span>
+          <span class="ln" style="padding-left:5ch">mas não nasci para a estadia<span class="gap">      </span>no inerte</span>
+          <span class="ln">eu preciso de movimento</span>
+          <span class="ln">eu preciso de onda.</span>
+        </div>
+
+        <div class="grp">
+          <span class="ln">mar</span>
+          <span class="ln" style="padding-left:9ch">ar que pode ser dificultado</span>
+          <span class="ln" style="padding-left:8ch">por coisa que não precisa estar dentro dele</span>
+          <span class="ln">e não foi feita para.</span>
+          <span class="ln" style="padding-left:6ch">lixo, entulho.</span>
+          <span class="ln" style="padding-left:7ch">plástico...</span>
+          <span class="ln">cuidado</span>
+          <span class="ln" style="padding-left:8ch">ao se dispor a nadar quando o fluir é assim</span>
+          <span class="ln" style="padding-left:7ch">pode acabar com a garganta cortada.</span>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- p8 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">essa liquidez que é a compensação
+disfarçada de sentimento
+   é a única aceitada no modelo do hoje
+             não retém não.
+               não foge não.
+ não pula de um             para outro não.
+                    fica.
+isso explica porque tu não é só carne
+                         também líquido és
+                 espírito és.
+            não se segura não!
+                  enfrenta.
+     chora,               bebe da água
+                  se molha
+               molha o outro
+              se não fizeres,
+        teu corpo          descasca;
+              ficas com sede
+     &amp; desaprende o que é atenção.</pre>
+    </section>
+
+    <!-- p9 - POEMA (colunas) -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+      <div class="poem-cols gap-wide">
+        
+        <div class="poem-col">
+          <pre class="poem-pre"><i>chega ao fim mais um dia de trabalho,</i>
+ <i>onde sigo pela      verdade      que</i>
+       <i>habita na continuidade.</i>
+<i>mas, se posso usar do objeto animado</i>
+<i>chamado sinceridade, é como se ainda</i>
+<i>não estivesse existindo e atingindo as</i>
+   <i>porções que o meu      rio     foi</i>
+        <i>chamado para atingir.</i>
+  <i>independente de entender ou não,</i>
+  <i>confio no caminho do movimento.</i></pre>
+          <pre class="poem-pre" style="margin-top:27vh"><i>sonho com o dia em que poderei</i>
+
+<i>ver e morar na     unidade     de</i>
+  <i>ajuntamento de água que é de</i>
+
+            <i>todos, mas de ninguém</i>
+                         <i>sem medida</i>
+                       <i>sem comitiva</i>
+             <i>só família.</i></pre>
+        </div>
+        <div class="poem-col" style="margin-top:12vh">
+          <pre class="poem-pre">               <i>a gente precisa contemplar</i>
+        <i>todavia, tudo o que fazemos é</i>
+                  <i>mostrar.</i>
+<i>porém não é o mostrar em um sentido de:</i>
+<i>“vem, partilha comigo do que eu vi e sei</i>
+<i>até aqui.”</i>
+        <i>as coisas do lado de dentro desse</i>
+                           <i>aquário tendem</i>
+         <i>a pender mais para o agir:</i>
+
+ <i>“olha o que eu tenho que você ainda não</i>
+                   <i>tem.”</i>
+<i>reclamar para quê de </i><i><b>flash </b></i><i>que vem de</i>
+<i>fora</i>
+     <i>se a cegueira é provocada pelo o que</i>
+                             <i>está dentro?</i></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- p10 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">o que a gente pode falar da atitude de
+comercializar, manufaturar com a vida?
+     calma, o entendimento          vai vir.
+       por mais que eu ache que você já sabe.
+ deve saber, ao ponto de não querer ter uma
+             relação com a vida...
+                 só mostrá-la.
+aponta a câmera!
+                   substitui o outro por outro!
+   tu pode falar depois, sentir depois, viver
+                    depois.
+
+     o mais importante é ter o que exibir.
+                     é?
+
+
+
+
+                                         <i>o formato vai mudar um pouco por</i>
+                                         <i>aqui, mas o que importa, não é</i>
+                                         <i>mesmo?</i>
+                                         <i>a forma ser diferente, pede uma</i>
+                                         <i>acessibilidade/estrutura que   é</i>
+                                         <i>singular</i>.</pre>
+    </section>
+
+    <!-- p11 - PROSA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+      <div class="prose">
+          <p>certa vez, diante do asfalto iluminado pela luz do que existe em cima, e junto dos sons que descendem das vozes de muitos que estavam ali, uma criança de cabelos avermelhados puxando seu carrinho feito de arame e alguns derivados do plástico, corria e despistava o responsável que a acompanhava. em uma éspecie de feira que ocorria naquele bairro toda sexta- feira, existiam várias barracas exibindo diferentes produtos, até o que não se pode ser classificado como. ela parou em frente, seus olhos foram segurados pelo elemento que já apresentamos por aqui, só que ao invés de estar dentro de uma caixa, este estava em uma sacola transparente preenchida por uma pequena porção de líquido, apenas o necessário para que o fôlego se sustentasse até ser tirado dali.</p>
+          <p>“pai, eu quero muito ter um! como posso pegar?”- exclamou com entusiasmo e atenção.</p>
+          <p>“precisamos comprá-lo, você não pode pegar aquilo que não pagou para ter, <b>bat.</b>“-ele a chamou de acordo com a língua materna deles.</p>
+          <p>“mas a gente não paga para entrar na casa dele que é a praia, a água que todo mundo toma banho...por que a gente tem que pagar para cuidar dele?”- a menina não poupou em demonstrar a confusão que passava pela sua cabeça. logo após esta cena que vos descrevo, o homem desconversou e apenas comprou o pequeno peixe do vendedor, seguiu seu caminho entre viradas na rua até chegar no lugar que chamava de lar. subiu as escadas apressado e espalhou as compras sobre a mesa de madeira localizada na sala. já a menina, tomou a mesma direção até chegar na porta do condomínio e permaneceu lá, com a sacola e seu mais novo companheiro na mão. essa ação da mesma aconteceu por ter visto um balde encostado na lateral da calçada, algumas flores aparecendo em sua borda, esse cenário transpareceu um encanto para ela que se aproximou do objeto, abaixou-se e sem nenhum impedimento rasgou o recipiente que cercava seu alvo de cuidado, que logo caiu no chão daquela parte da cidade e não dentro do balde de água perfumada como ela tinha pensado.</p>
+      </div>
+    </section>
+
+    <!-- p12 - PROSA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+      <div class="prose">
+          <p>foi difícil para a menina ver que o que ela esperava não aconteceu do jeito que queria. agora tinha perdido o que achou que nunca perderia tão rápido. mas infelizmente, todos nós precisamos passar por um momento assim. tendo ocorrido isso, ela tomou o frágil ser nas mãos e voou pelos degraus como quem tem uma questão de vida ou morte para resolver, especificamente só de morte; entrando pelo apartamento procurando o pai, ela se sentou quando viu o mesmo trazer uma caixa de vidro da cozinha e a colocar em cima do sofá.</p>
+          <p>“Eu não queria que ele morresse, só achei que a água que estava cuidando das flores poderia cuidar dele também, ele ainda ficaria perfumado, pai!”- exclamou a mesma já liberando líquido dos próprios olhos.</p>
+          <p>“Não tem problema, não precisa chorar, a gente compra outro! você vai ter outro!”- ele disse pegando a caixa de novo e voltando à cozinha mais uma vez.</p>
+          <p>...</p>
+          <p>acredito que não preciso desenvolver nada, ainda assim o farei.</p>
+          <p>que mentalidade é essa de nunca se afetar pelas perdas porque se pode simplesmente comprar ou adquirir o que te falta no momento que você quiser?</p>
+          <p>ou a de colocar preço no que não é para se colocar ou a de achar que aquilo que serve para um vai servir para outro.</p>
+          <p>o peixe estava ali, na palma da mão dela, foi aonde deu o seu último movimento com suas nadadeiras. respondeu à água que veio de dentro dela.</p>
+          <p>água salgada, de sua membrana<br/>lembrou ele da água de casa.</p>
+      </div>
+    </section>
+
+    <!-- p13 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre"><i>do que adianta falar, quem me</i>
+<i>garante que vão ouvir?</i>
+<i>do que adianta molhar,</i>
+<i>quem me garante que ele não</i>
+<i>quer permanecer seco?</i>
+
+ <i>nada passa pela partícula rígida</i>
+                  <i>com facilidade</i>
+ <i>se for para passar, tem que ser</i>
+  <i>algo que não pode ser visto na</i>
+                       <i>realidade.</i>
+ <i>o que      desafia o tempo, a</i>
+      <i>matéria e a palavra?</i>
+
+            <i>o amor.</i>
+
+             <i>como?</i>
+
+               <i>sim.</i>
+<i>é a única verdade que age</i>
+<i>sozinha ignorando garantia.</i>
+             <i>não te garante nada.</i>
+<i>porque se o fizesse, você não</i>
+<i>aplicaria.</i></pre>
+    </section>
+
+    <!-- p14 - TITULO -->
+    <section class="slide" data-slide data-bg="none">
+      <div class="title-txt">
+        <span>a tentativa de dois</span>
+        <span class="sep">-</span>
+        <span>quando a água que eu conheço sobe até o pescoço</span>
+      </div>
+    </section>
+
+    <!-- p15 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre"><i>às vezes até o que eu conheço pode me consumir,</i>
+<i>e não deixar espaço pro novo.</i>
+<i>às vezes fui treinado para passar por tudo o que passo,</i>
+<i>mas ainda assim</i>
+                      <i>parece pesado, parece sem finalidade</i>
+                         <i>o não saber.</i>
+                                <i>não se enxerga destinatário.</i>
+                  <i>isso vem à tona pela falta de experimento.</i>
+<i>pela falta de disponibilidade ao auto-questionamento</i>
+
+                         <i>pela falta.</i>
+<i>a resposta responde à pergunta</i>
+      <i>todavia parecemos não saber disto, e não querer</i>
+<i>ela não responde ao ambiente</i>
+<i>ela responde ao organismo</i>
+<i>ele, com as ações e a maneira que respira</i>
+<i>afeta o que está ao seu redor...</i>
+<i>ou deixa tudo seguir para o mesmo lugar.</i>
+
+
+
+
+                                            <i>são os “e se” e o “pode ser”</i>
+                                <i>que sobrecarregam o nosso eu existente</i>
+                                   <i>porque certeza mesmo só existe uma</i>
+                                          <i>que é a do agora.</i>
+                                              <i>o místico</i>
+                                          <i>o temperamento,</i>
+                                               <i>o medo</i>
+                                             <i>a incerteza</i>
+                               <i>a efemeridade, que grita a pluralidade das</i>
+                                                                   <i>coisas.</i></pre>
+    </section>
+
+    <!-- p16 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">                                              <i>encontrar a sua própria voz</i>
+                                  <i>também vai fazer encontrar a daquele</i>
+                                                          <i>que criou você.</i>
+                                            <i>cada rio é diferente</i>
+                                   <i>mas todos têm o mesmo           nome.</i>
+                                  <i>não é peculiar pensar que aquilo que</i>
+                                          <i>achamos ser só nosso</i>
+                                      <i>não é     tão individual assim?</i>
+                                     <i>quem você é afeta - todo mundo</i>
+                                  <i>o que você carrega não se limita à um</i>
+                                     <i>espaço        apropriado de terra,</i>
+                                    <i>faz parte de uma geografia inteira.</i>
+                                                 <i>conjunta.</i>
+
+
+
+
+<i>imagine se o oceano precisasse ser</i>
+<i>repartido em pedacinhos pelo</i>
+<i>barlavento.</i>
+<i>um pedaço de água para um</i>
+<i>cardume,</i>
+<i>outro pedaço para o outro que falta,</i>
+           <i>não tinha jeito.</i>
+<i>ia deixar de ser oceano.</i>
+   <i>porque a graça de ser extensão é</i>
+       <i>não se repartir em    partes,</i>
+      <i>mas fluir e banhar todos.</i>
+
+<i>a tua abundância não é um erro.</i>
+<i>ela é nutrição para além do que</i>
+<i>tu consome no teu corpo.</i>
+<i>deixa teu organismo nutrir, não</i>
+<i>retém não!</i></pre>
+    </section>
+
+    <!-- p17 - POEMA (colunas) -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+      <div class="poem-cols gap-wide">
+        
+        <div class="poem-col" style="margin-top:15vh">
+          <pre class="poem-pre">existe aqueles que desafiam a lei
+natural que permeia no agitamento,
+   quanto mais se debatem, mais se
+                          afundam.
+
+que tipo de unidade de medida se
+usa para saber o que poderia ter
+sido mas não foi?
+como se mede o nosso tamanho?
+
+ah, a inocência de achar que o
+esforço para encaixar vai me fazer
+caber.
+ninguém nunca deveria tentar caber
+onde não deve.
+depois de um tempo, começa a
+machucar
+você faz de tudo para ser
+encontrado,
+mas só acaba
+aprisionado.
+perdido.
+o rio encontra,
+              independente das
+contas.</pre>
+        </div>
+        <div class="poem-col">
+          <pre class="poem-pre">quando o que conheço bate no pescoço
+    esqueço da minha       estatura.
+    nesses momentos o tamanho é
+               irrelevante
+ o que <i>importa </i>é o controle que reside
+                  dentro
+    o bom da correnteza se <u>firma</u>
+     no fato dela nos lembrar que
+           tamanho não é
+              documento.
+   mas fidelidade à serenidade, sim.</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- p18 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">                                a água vê tudo.
+                                  não tem como esconder nada.
+                                      ela mesma não se esconde.
+                                  agora, esse ser que usa dela sim.
+                                           esse se esconde.
+                                 inclusive, transformam em sangue
+                                      aquilo que é puro, cristalino
+                                     no fim de que ninguém beba
+                                            de sua   fluidez.
+                                       por conta da impaciência,
+                                    perdem a possibilidade de ter
+                                uma semeadura por resultado de sua
+                                                entrega.
+
+
+
+
+    se eu desejo obter clareza,
+não posso me fechar
+e definir a partir da minha própria
+visão
+
+preciso sair da euforia para
+   conseguir enxergar, sem
+     limitações a imagem.
+
+ a bioluminiscência das coisas
+depende do atentar de quem vê.
+     a luz é gerada pelo <i>ente</i>
+ <i>e ela só pode aparecer e fazer</i>
+<i>diferença no meio do mistério.</i></pre>
+    </section>
+
+    <!-- p19 - POEMA (com linha ilustrada) -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+      <div class="poem-illus">
+        <img class="poem-line" src="assets/img/linha-ilustrada.svg" alt="" />
+<pre class="poem-pre"><i>o caminho passa pelo meio</i>
+           <i>do mar</i>
+   <i>mas não é percebido.</i>
+  <i>porque para ver além da</i>
+           <i>aptidão,</i>
+   <i>não é preciso ter olho</i>
+            <i>clínico</i>
+    <i>só se faz necessário,</i>
+<i>ter olho de      menino.</i></pre>
+      </div>
+    </section>
+
+    <!-- p20 - POEMA (colunas) -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+      <div class="poem-cols">
+        
+        <div class="poem-col">
+          <pre class="poem-pre">muito      se     diz   sobre    a
+queimadura que se pode levar
+   ao entrar em contato com o
+ invisível-holográfico que mora
+    nessa flexibilidade natural.
+    pouco se pontua que essa
+  queima-da é na verdade uma
+             expressão
+seguida de uma aproximação
+que para um pode não parecer
+ameaça, mas para o outro sim.
+   mesmo que não tenha uma
+ comprovação neural para isto.</pre>
+        </div>
+        <div class="poem-col" style="margin-top:6.6vh">
+          <pre class="poem-pre">a verdade é que eu, sendo pequeno do jeito
+que sou,
+sei que existe muito mais do que a realidade
+que é a minha existência, e por isso penso
+olhando pro azul, que reflete em mim, que
+não posso jogar definição para nenhuma
+vida viva por aí.
+não tenho esse poder não.
+
+  a graça da dança de todos quando ainda
+   fazíamos parte da mesma extensão de
+                    nutrição,
+era que todo mundo rodopiava do jeito que
+se foi, pequeno e selvagem.
+  hoje ninguém se olha mais, todo mundo tá
+                dentro da caixa.
+colocando divisão no que antes a gente
+nem tinha tempo para se importar.
+        não tô falando de espécie não,
+tô falando de produção, de estética.
+antes não se olhava isso, era todo mundo
+coletivo.
+        e o quanto éramos “produtivos”,
+                nem se notava.
+porque peixe não pensa em vender, peixe
+pensa em nadar.</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- p21 - POEMA (colunas) -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+      <div class="poem-cols gap-wide">
+        
+        <div class="poem-col">
+          <pre class="poem-pre">submeter algo que foi gerado no
+espiritual/emocional para um
+meio comercial é abortar da
+identidade deste.</pre>
+          <pre class="poem-pre">os corais se responsabilizam
+pelo fôlego e pela saúde da
+temperatura d’água,
+      abraçam o ambiente,
+ eles não precisam de auxílio do
+             albaio.
+até que ponto a cultura de um
+nutriente declara a carência que
+ele tem e também a sua
+singularidade?
+  quanto maior o saber, maior a
+  certeza de que não se sabe.</pre>
+        </div>
+        <div class="poem-col" style="margin-top:10.1vh">
+          <pre class="poem-pre">      é imaturo achar que só
+            porque conhece o
+ substantivo, já está a par de
+              tudo sobre ele,
+a comunicação acontece
+sempre de um jeito: por
+meio da forma,
+e a forma comunica valores
+e significados.
+
+o que muda é o emissor
+não somos apenas os
+transmissores, receptores,
+igualmente somos.
+recebe a avalanche, se deixe
+ser invadido por ela,
+equilibra &amp; aprende a boiar.
+   pro-cessar.</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- p22 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">as ondas levantam uma crista
+porque o mar é um globo-
+ocular. uma pálpebra.
+    a natureza é um olho.
+e ela aguarda a manifestação
+       já que, pode ver.
+aguarda o levantar dos filhos
+  que possuem coragem de
+          sair do vidro
+e entoar canto.</pre>
+    </section>
+
+    <!-- p23 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre"><b>aonde         que eu                 estava?</b>
+      <b>o tumulto dos vendavais que batem nessa terra</b>
+<b>fazem com que eu            perca     meu senso de</b>
+                           <b>direção</b>
+            <b>por isso que    digo que a confiança</b>
+          <b><u>não</u>      deve ser depositada na imagem</b>
+                   <b>apenas no       interno</b>
+<b>é de lá que vem a              certeza que muitas vezes</b>
+                          <b>tentamos</b>
+                  <b>tampar com     projeções.</b></pre>
+    </section>
+
+    <!-- p24 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">nos comportamos como se não precisássemos.
+          negar a        necessidade é abraçar a
+                          <i>incultura.</i>
+   <i>o primeiro      passo       para reconhecer o que você</i>
+                       <i>deseja obter,</i>
+              <i>é assumir o que         não tem.</i>
+<i>“ter” é uma interpretação equivocada feita por muitos</i>
+<i>dos nossos dias, seguindo o que foi imposto antes.</i>
+         <i>nada do que se é conquistado é feito por</i>
+                <i>pura utilidade de si próprio,</i>
+
+   <i>é sempre     resultado de um tanto      de gente,</i>
+                              <i>formação</i>
+                        <i>experiência</i>
+                                <i>envolvida.</i>
+                     <i>é colabor</i><i><b>ação</b></i><i>.</i>
+
+
+
+
+        <i>uma vez senti uma mão me segurando</i>
+         <i>quando meu apoio era uma perna só</i>
+                  <i>e um tronco inclinado</i>
+       <i>até hoje, quando replico esse movimento</i>
+                     <i>o transferindo,</i>
+        <i>levo comigo este consciente     </i><i><b>toque.</b></i></pre>
+    </section>
+
+    <!-- p25 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre"> dos momentos         que tive com a água,
+ em todos, uma questão        rondava meu
+                  intelecto
+porque minhas mãos ainda enrugavam? se
+  já tinha tanta proximidade diante dela.
+
+            quando amadureci fui atrás
+entendi que tudo acontece por causa
+     do        sistema <b>nervoso.</b>
+             é    um
+               <b>aviso.</b>
+
+<b>por mais que eu tente com toda força</b>
+  <b>me encaixar no formato prescrito</b>
+    <b>minhas emoções me lembram</b>
+             <b>que eu sou eu,</b>
+    <b>carrego coisa sólida    comigo</b>
+   <b>as rugas são marcas que ajudam o</b>
+  <b>manuseio do que seguro debaixo da</b>
+      <b>superfície não se esvair de</b>
+                          <b>mim.</b>
+<b>as marcas produzidas pelo tempo nessa</b>
+             <b>subversividade</b>
+            <b>são mensagens.</b></pre>
+    </section>
+
+    <!-- p26 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">                         <i>-</i>
+
+                 <i>a mão, antes seca</i>
+
+
+
+                <i><b>agora de aparência alterada</b></i>
+
+                 <i>os pés, descalços</i>
+
+
+
+<i><b>para entrar, firmar,</b></i>
+<i><b>saber que ainda assim não é digno</b></i>
+<i><b>de desatar as correias de sandálias.</b></i></pre>
+    </section>
+
+    <!-- p27 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre nudge-r1"><i>quando olhamos para trás</i>
+<i>estamos anulando o que iríamos enxergar</i>
+                  <i>na frente</i>
+          <i>negando       a novidade,</i>
+          <i>perdemos a sensibilidade.</i>
+    <i>nos tornamos      meros-reprodutores</i>
+<i>e não sabemos criar.</i></pre>
+    </section>
+
+    <!-- p28 - TITULO -->
+    <section class="slide" data-slide data-bg="none">
+      <div class="title-txt">
+        <span>a tentativa de três</span>
+        <span class="sep">-</span>
+        <span>organismo que nutre &amp; não retém</span>
+      </div>
+    </section>
+
+    <!-- p29 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">a profundidade guarda muitos mistérios
+o lugar que você sente medo de
+                              acessar
+         assegura o teu refrigério
+nem sempre vou conseguir saber
+               antes de ir
+                      é porque preciso ir
+                       mesmo sem saber.
+
+
+
+
+                          a potência que leva ao acontecer não é
+                                                         a prova
+                                          é a fé.</pre>
+    </section>
+
+    <!-- p30 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">penso sobre gotas que pingam
+       nos compartimentos mais secos já vistos
+pelo homem.
+a separação de dimensões não impede
+              de um afetar o outro.
+             imagine se impedisse...
+o que é seco nunca teria a esperança dentro
+                      de si
+que em algum momento -esperado-
+seria molhado.
+         e aquele que carrega o frescor,
+                           nunca sentiria que faz
+          diferença na forma do outro.
+
+          se continuar retendo para si,
+          o que foi designado para ser
+              não adianta ter rosto.
+
+
+
+nuvens carregadas escurecem as coisas.
+esse medo de não receber em troca,
+                     paralisa e aprisiona tanto.
+                    é vício.
+te mantém em um ciclo que só mente dizendo
+que tu estás mexendo.
+             só que estás parado.
+
+deixe que saibam o que permeia dentro de
+                     você
+    inocência tua pensar que isto os assustaria
+             pelo contrário, banha.</pre>
+    </section>
+
+    <!-- p31 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre nudge-l1">  -salto para a volta do nado
+
+
+
+         vou te contar uma coisa.
+       pisa            mais pro lado,
+movimenta mais
+                      esse braço,
+            valoriza o teu olho;
+  porque somos testemunhas oculares.
+      não deixa a criança que existe
+               dentro de ti
+          admirar só a paisagem,
+                vai até ela.
+  estar é muito melhor do que só espiar.</pre>
+    </section>
+
+    <!-- p32 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">hoje em dia é dito que o melhor
+é “possuir”.
+penso se realmente possuímos
+as coisas-<b>ou pessoas-,</b>
+que tratamos de tal modo,
+pois não as criamos.
+e ter “direito” sobre algo que
+não veio de você
+me      parece      um      tanto
+equivocado.
+a verdade é que a utilidade se
+sobrepõe à identidade, para
+eles.
+todo mundo virou uma espécie
+de objeto expositório
+que luta, se revira
+para ser escolhido, para caber
+e até para ser.
+
+a escolha é uma escolha.
+premeditar não é experienciar;
+ficar <b>aqui e ali é não estar em</b>
+<b>lugar nenhum realmente.</b>
+
+
+
+
+                                 deixar-se ser um verbo para o outro
+                                      é permitir que sejas conjugado
+                                                  e não premeditado
+                                       o “esquema” é inútil diante da
+                               suscetibilidade natural dos elementos.</pre>
+    </section>
+
+    <!-- p33 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">tanto           som
+       tanta cor, tanta dor
+tanto reflexo, tanta falta
+                    de nexo.
+ como prosseguir, sem certeza?
+
+        ide e expressais,
+a mãe da revelação é o
+desconhecido.
+na multidão de      tantos,
+existe um rosto esperando ser
+         encontrado
+   e      este é você mesmo.
+
+
+
+passos ondulares, diferença de
+nível, crescer para além da
+crista.
+despejar-se     às     profundezas
+azuladas
+para dentro, quebra de padrão
+para      fora,         movimento
+multiforme.</pre>
+    </section>
+
+    <!-- p34 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre nudge-l2">    precisas parar de fazer
+ caricatura     de si mesmo.
+assume o         que carregas,
+       o que te afeta
+    por onde     navegas.</pre>
+    </section>
+
+    <!-- p35 - POEMA -->
+    <section class="slide slide--scroll" data-slide data-bg="none">
+<pre class="poem-pre">                      -
+<i><b>não acredito muito em        despedidas.</b></i>
+<i><b>tenho essa cisma que a gente carrega</b></i>
+<i><b>uma coleção de digitais;</b></i>
+<i><b>aquelas que deixamos no outro e nos</b></i>
+<i><b>lugares,</b></i>
+      <i><b>e aquelas que deixam na gente.</b></i>
+<i><b>quer a gente queira, ou não.</b></i>
+<i><b>ouso escrever porque dizer “só” com o</b></i>
+<i><b>corpo não é suficiente.</b></i>
+<i><b>existe um motivo pelo qual você entende</b></i>
+<i><b>o que eu falo, e à isso deram o nome de</b></i>
+<i><b>linguagem. aquilo que é compreendido</b></i>
+<i><b>por mais de um, de maneira igual.</b></i>
+<i><b>não sei o que me tornarei,</b></i>
+<i><b>não sei o que você há de concluir e ter</b></i>
+<i><b>para si ao chegar aqui;</b></i>
+  <i><b>seria inútil de minha parte tentar definir</b></i>
+<i><b>esse espaço        em branco que só a sua</b></i>
+<i><b>mente é capaz de preencher.</b></i>
+               <i><b>porque ela é tua.</b></i>
+<i><b>não é que esteja dizendo que as piruetas,</b></i>
+<i><b>cornetas e pernas traseiras esticadas</b></i>
+<i><b>sejam à toa;</b></i>
+<i><b>-falo que escrevo porque aprendi que de</b></i>
+<i><b>nada vale apresentar para si, a razão de</b></i>
+<i><b>tudo está no partilhar.</b></i>
+   <i><b>e com humildade, dentre tantas</b></i>
+<i><b>tentativas, espero que tenhas encontrado</b></i>
+<i><b>uma harmonia.</b></i>
+           <i><b>nem que pequena seja.</b></i></pre>
+    </section>
+
+    <!-- foto final (composicao "deixo-te") -->
+    <section class="slide" data-slide data-bg="none">
+      <img class="vis-figure tall" src="assets/img/foto-final.jpg" alt="" />
+    </section>
+
+    <!-- p37 - foto (adicao visual) -->
+    <section class="slide" data-slide data-bg="none">
+      <img class="vis-figure med" src="assets/img/visual-37.jpg" alt="" />
+    </section>
+
+    <!-- p38 - foto (adicao visual) -->
+    <section class="slide" data-slide data-bg="none">
+      <img class="vis-figure small" src="assets/img/visual-38.jpg" alt="" />
+    </section>
+
+    <!-- p39 - trio de fotos (adicao visual) -->
+    <section class="slide" data-slide data-bg="none">
+      <div class="vis-grid">
+        <img class="a" src="assets/img/visual-39-a.jpg" alt="" />
+        <img class="b" src="assets/img/visual-39-b.jpg" alt="" />
+        <img class="c" src="assets/img/visual-39-c.jpg" alt="" />
+      </div>
+    </section>
+
+    <!-- p40 - pintura do oceano (adicao visual) -->
+    <section class="slide" data-slide data-bg="none">
+      <img class="vis-figure big" src="assets/img/visual-40.jpg" alt="" />
+    </section>
+
+    <!-- FINAL - loop inicial reaparece e permanece -->
+    <section class="slide" data-slide data-bg="video"></section>
+
+    <!--
+      PROXIMOS SLIDES (modelos):
+      A partir daqui o loop fica DESLIGADO por padrao (data-bg="none").
+      So volta o video num slide marcado com data-bg="video".
+
+      Foto/recorte sobre fundo #f0f0f0:
+      <section class="slide" data-slide data-bg="none">
+        <img class="cutout" src="assets/img/NOME.png" alt="" />
+      </section>
+
+      Estrofe de poema (fundo #f0f0f0):
+      <section class="slide" data-slide data-bg="none">
+        <div class="slide__content">
+          <p class="poem">Verso um<br/>Verso dois<br/>Verso tres</p>
+        </div>
+      </section>
+    -->
+
+  </div>
+</div>
+
+
+<script>
+(function () {
+  const slides  = Array.from(document.querySelectorAll('[data-slide]'));
+  const stage   = document.getElementById('stage');
+
+  let index = 0;
+  let anim  = null;       // transicao em andamento: { target, outTimer, lockTimer }
+  let autoTimer = null;   // avanco automatico da capa (somente a capa)
+  const FADE_MS = 3000;   // saida 3s + entrada 3s
+
+  const bgVideo = document.getElementById('bgVideo');
+  const bgVeil  = document.getElementById('bgVeil');
+
+  function applyBackground(i) {
+    const on = (slides[i].dataset.bg || 'video') !== 'none';
+    bgVideo.classList.toggle('revealed', on);
+    bgVeil.classList.toggle('revealed', on);
+  }
+
+  function render() {
+    slides.forEach((s, i) => s.classList.toggle('active', i === index));
+  }
+
+  // Mostra um slide instantaneamente (sem fade) - usado para "pular" a animacao.
+  function snapTo(i) {
+    slides.forEach((sl, k) => { sl.style.transition = 'none'; sl.classList.toggle('active', k === i); });
+    bgVideo.style.transition = 'none';
+    bgVeil.style.transition  = 'none';
+    applyBackground(i);
+    void document.documentElement.offsetWidth;   // forca reflow
+    slides.forEach(sl => { sl.style.transition = ''; });
+    bgVideo.style.transition = '';
+    bgVeil.style.transition  = '';
+    index = i;
+  }
+
+  // Saida (3s) -> entrada (3s). Se um novo toque chega durante a animacao,
+  // ela e "pulada": mostra o destino na hora.
+  function go(dir) {
+    clearTimeout(autoTimer);                     // cancela avanco automatico pendente da capa
+    if (anim) {                                  // ja animando -> pula a animacao
+      clearTimeout(anim.outTimer);
+      clearTimeout(anim.lockTimer);
+      const t = anim.target;
+      anim = null;
+      snapTo(t);
+      return;
+    }
+    const target = index + dir;
+    if (target < 0 || target >= slides.length) return;
+
+    const from = index;
+    const targetOn  = (slides[target].dataset.bg || 'video') !== 'none';
+    const currentOn = bgVideo.classList.contains('revealed');
+    const turningOn = targetOn && !currentOn;     // o loop vai voltar a aparecer
+
+    if (!turningOn) applyBackground(target);       // fundo cruza junto (sai/permanece)
+    slides[from].classList.remove('active');      // fade out (3s) do slide atual
+    const outTimer = setTimeout(() => {
+      if (turningOn) applyBackground(target);     // so liga o loop DEPOIS da foto sumir
+      slides[target].classList.add('active');     // fade in (3s)
+      index = target;
+    }, FADE_MS);
+    const lockTimer = setTimeout(() => { anim = null; }, FADE_MS * 2);
+    anim = { target, outTimer, lockTimer };
+  }
+
+  render();
+
+  // ---- Audio de fundo + despertar da capa ----
+  const audio = document.getElementById('bgAudio');
+  let soundOn = true;      // por padrao o som vem ligado
+  let engaged = false;     // a capa ja foi "despertada" (loop + som)
+
+  audio.muted = true;
+  audio.play().catch(() => {});   // toca mudo no load (autoplay permitido), ja deixando rodando
+
+  // Primeiro gesto: revela o loop (video + veu + texto branco) E liga o som.
+  // Retorna true quando foi este gesto que despertou (para "consumir" a acao).
+  function engage() {
+    if (engaged) return false;
+    engaged = true;
+    bgVideo.classList.add('revealed');
+    bgVeil.classList.add('revealed');
+    document.querySelectorAll('.reveal-color').forEach(el => el.classList.add('revealed'));
+    audio.muted = !soundOn;
+    if (soundOn) audio.play().catch(() => {});
+    // somente a capa avanca sozinha: apos a transicao p/ branco (3s) + 3s na tela
+    autoTimer = setTimeout(() => { go(1); }, FADE_MS + 3000);
+    return true;
+  }
+
+  // M liga/desliga o som (depois de despertado)
+  function toggleSound() {
+    soundOn = !soundOn;
+    audio.muted = !soundOn;
+    if (soundOn) audio.play().catch(() => {});
+  }
+
+  // Teclado
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'm' || e.key === 'M') { if (engage()) return; toggleSound(); return; }
+    if (e.key === 'ArrowRight') { e.preventDefault(); if (engage()) return; go(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); if (engage()) return; go(-1); }
+    else { engage(); }   // qualquer outra tecla tambem desperta
+  });
+
+  // Rolagem tambem desperta
+  window.addEventListener('wheel', () => { engage(); }, { passive: true });
+
+  // Arrastar / clicar (mouse e toque)
+  let startX = null, dragging = false;
+  const THRESHOLD = 60;
+  function down(x) { startX = x; dragging = true; stage.classList.add('dragging'); }
+  function up(x) {
+    if (!dragging || startX === null) return;
+    const dx = x - startX;
+    dragging = false; startX = null; stage.classList.remove('dragging');
+    if (engage()) return;                              // 1o gesto: so desperta
+    if (Math.abs(dx) > THRESHOLD) go(dx < 0 ? 1 : -1); // esquerda = avanca
+  }
+  stage.addEventListener('mousedown', (e) => down(e.clientX));
+  window.addEventListener('mouseup',  (e) => up(e.clientX));
+  stage.addEventListener('touchstart', (e) => down(e.touches[0].clientX), { passive: true });
+  stage.addEventListener('touchend',   (e) => up(e.changedTouches[0].clientX), { passive: true });
+  stage.addEventListener('dragstart', (e) => e.preventDefault());
+})();
+</script>
+</body>
+</html>
